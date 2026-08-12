@@ -2,8 +2,8 @@
 
 Strategy: start from a bare ubuntu base matching the runner's Ubuntu release,
 then layer in language runtimes by copying them out of the official upstream
-images (python:X-slim, node:X-slim, golang:X) rather than reinstalling via
-apt/PPAs, which drift from what setup-python/setup-node actually provision.
+images rather than reinstalling via apt/PPAs, which drift from what the
+setup-* actions actually provision.
 """
 from __future__ import annotations
 
@@ -23,28 +23,95 @@ UBUNTU_LATEST_MAPPING = {
     "ubuntu-20.04": "20.04",
 }
 
-_SETUP_ACTION_LANGUAGE = {
-    "setup-python": "python",
-    "setup-node": "node",
-    "setup-go": "go",
-}
 
-_LANG_BASE_IMAGE = {
-    "python": "python:{version}-slim",
-    "node": "node:{version}-slim",
-    "go": "golang:{version}",
-}
+@dataclass(frozen=True)
+class LanguageSpec:
+    """How to detect and provision one language runtime."""
 
-_LANG_COPY_INSTRUCTIONS = {
-    "python": "COPY --from=lang_python /usr/local/ /usr/local/\nRUN ldconfig",
-    "node": "COPY --from=lang_node /usr/local/ /usr/local/\nRUN ldconfig",
-    "go": (
-        "COPY --from=lang_go /usr/local/go/ /usr/local/go/\n"
-        "ENV PATH=\"/usr/local/go/bin:${PATH}\""
+    action_repos: tuple[str, ...]  # repo names of setup-* actions that provision it
+    version_input: str  # the `with:` key that carries the version/toolchain
+    default_version: str
+    base_image: str  # format()-ed with version
+    copy_instructions: str  # multi-stage COPY + any env/symlink setup needed
+
+
+_LANGUAGES: dict[str, LanguageSpec] = {
+    "python": LanguageSpec(
+        action_repos=("setup-python",),
+        version_input="python-version",
+        default_version="3.12",
+        base_image="python:{version}-slim",
+        copy_instructions="COPY --from=lang_python /usr/local/ /usr/local/\nRUN ldconfig",
+    ),
+    "node": LanguageSpec(
+        action_repos=("setup-node",),
+        version_input="node-version",
+        default_version="20",
+        base_image="node:{version}-slim",
+        copy_instructions="COPY --from=lang_node /usr/local/ /usr/local/\nRUN ldconfig",
+    ),
+    "go": LanguageSpec(
+        action_repos=("setup-go",),
+        version_input="go-version",
+        default_version="1.22",
+        base_image="golang:{version}",
+        copy_instructions=(
+            "COPY --from=lang_go /usr/local/go/ /usr/local/go/\n"
+            'ENV PATH="/usr/local/go/bin:${PATH}"'
+        ),
+    ),
+    "ruby": LanguageSpec(
+        action_repos=("setup-ruby",),
+        version_input="ruby-version",
+        default_version="3.3",
+        base_image="ruby:{version}-slim",
+        copy_instructions="COPY --from=lang_ruby /usr/local/ /usr/local/\nRUN ldconfig",
+    ),
+    "php": LanguageSpec(
+        action_repos=("setup-php",),
+        version_input="php-version",
+        default_version="8.3",
+        base_image="php:{version}-cli",
+        copy_instructions="COPY --from=lang_php /usr/local/ /usr/local/\nRUN ldconfig",
+    ),
+    "dotnet": LanguageSpec(
+        action_repos=("setup-dotnet",),
+        version_input="dotnet-version",
+        default_version="8.0",
+        base_image="mcr.microsoft.com/dotnet/sdk:{version}",
+        copy_instructions=(
+            "COPY --from=lang_dotnet /usr/share/dotnet/ /usr/share/dotnet/\n"
+            'RUN ln -sf /usr/share/dotnet/dotnet /usr/bin/dotnet'
+        ),
+    ),
+    "java": LanguageSpec(
+        action_repos=("setup-java",),
+        version_input="java-version",
+        default_version="21",
+        # actions/setup-java defaults to the Temurin distribution
+        base_image="eclipse-temurin:{version}-jdk",
+        copy_instructions=(
+            "COPY --from=lang_java /opt/java/openjdk/ /opt/java/openjdk/\n"
+            'ENV JAVA_HOME="/opt/java/openjdk" PATH="/opt/java/openjdk/bin:${PATH}"'
+        ),
+    ),
+    "rust": LanguageSpec(
+        # both the unofficial actions-rs org and dtolnay's replacement use a
+        # `toolchain:` input rather than `rust-version:`
+        action_repos=("rust-toolchain", "toolchain"),
+        version_input="toolchain",
+        default_version="stable",
+        base_image="rust:{version}",
+        copy_instructions=(
+            "COPY --from=lang_rust /usr/local/cargo/ /usr/local/cargo/\n"
+            "COPY --from=lang_rust /usr/local/rustup/ /usr/local/rustup/\n"
+            'ENV RUSTUP_HOME="/usr/local/rustup" CARGO_HOME="/usr/local/cargo" '
+            'PATH="/usr/local/cargo/bin:${PATH}"'
+        ),
     ),
 }
 
-_DEFAULT_VERSION = {"python": "3.12", "node": "20", "go": "1.22"}
+_ACTION_REPO_TO_LANGUAGE = {repo: name for name, spec in _LANGUAGES.items() for repo in spec.action_repos}
 
 
 @dataclass
@@ -55,6 +122,7 @@ class DetectedLanguage:
 
 def detect_languages(job: Job, pinned: list[PinnedAction]) -> list[DetectedLanguage]:
     detected: list[DetectedLanguage] = []
+    seen: set[str] = set()
     pinned_by_uses = {p.uses: p for p in pinned}
     for step in job.steps:
         if not step.uses:
@@ -62,15 +130,13 @@ def detect_languages(job: Job, pinned: list[PinnedAction]) -> list[DetectedLangu
         pin = pinned_by_uses.get(step.uses)
         if not pin:
             continue
-        lang = _SETUP_ACTION_LANGUAGE.get(pin.repo)
-        if not lang:
+        lang_name = _ACTION_REPO_TO_LANGUAGE.get(pin.repo)
+        if not lang_name or lang_name in seen:
             continue
-        version = (
-            step.with_.get(f"{lang}-version")
-            or step.with_.get("version")
-            or _DEFAULT_VERSION[lang]
-        )
-        detected.append(DetectedLanguage(name=lang, version=str(version)))
+        spec = _LANGUAGES[lang_name]
+        version = step.with_.get(spec.version_input) or spec.default_version
+        detected.append(DetectedLanguage(name=lang_name, version=str(version)))
+        seen.add(lang_name)
     return detected
 
 
@@ -80,9 +146,10 @@ def generate_dockerfile(runs_on: str, languages: list[DetectedLanguage]) -> str:
     stages = []
     copies = []
     for lang in languages:
-        image = _LANG_BASE_IMAGE[lang.name].format(version=lang.version)
+        spec = _LANGUAGES[lang.name]
+        image = spec.base_image.format(version=lang.version)
         stages.append(f"FROM {image} AS lang_{lang.name}")
-        copies.append(_LANG_COPY_INSTRUCTIONS[lang.name])
+        copies.append(spec.copy_instructions)
 
     lines = list(stages)
     lines.append("")
