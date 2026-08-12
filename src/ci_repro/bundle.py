@@ -81,7 +81,10 @@ def build_bundle(client: GitHubClient, ref: RunRef, dest: Path) -> Path:
 
     for step in job.steps:
         if step.skipped_by_if:
-            warnings.append(f"step {step.name!r} skipped: if: {step.skipped_by_if!r} evaluated false for this job's matrix combination")
+            warnings.append(
+                f"step {step.name!r} skipped: if: {step.skipped_by_if!r} "
+                "evaluated false for this job's matrix combination"
+            )
 
     pinned = resolve_job_actions(client, job)
     languages = detect_languages(job, pinned)
@@ -131,7 +134,7 @@ def build_bundle(client: GitHubClient, ref: RunRef, dest: Path) -> Path:
             "matrix_combo": job.matrix_combo,
             "needs": job.needs,
             "services": list(job.services.keys()),
-            "detected_languages": [asdict(l) for l in languages],
+            "detected_languages": [asdict(lang) for lang in languages],
             "pinned_actions": [asdict(p) for p in pinned],
             "log_facts": asdict(facts),
             "warnings": warnings,
@@ -157,8 +160,8 @@ def _run_steps_script(job: Job) -> str:
     lines = ["#!/usr/bin/env bash", "set -euo pipefail", ""]
     executable_steps = [s for s in job.steps if not s.skipped_by_if]
 
-    if not any(s.run for s in executable_steps):
-        lines.append("echo 'No run: steps found in this job.'")
+    if not executable_steps:
+        lines.append("echo 'No steps to run for this job (all were skipped or the job has none).'")
         return "\n".join(lines) + "\n"
 
     for step in executable_steps:
@@ -170,9 +173,11 @@ def _run_steps_script(job: Job) -> str:
             lines.append(step.run)
             lines.append("")
         elif step.uses:
-            lines.append(
-                f"echo {_shell_quote(f'>>> [skipped] {label} runs the action {step.uses!r}, which ci-repro does not execute -- install its equivalent manually if later steps need it')}"
+            note = (
+                f">>> [skipped] {label} runs the action {step.uses!r}, which ci-repro "
+                "does not execute -- install its equivalent manually if later steps need it"
             )
+            lines.append(f"echo {_shell_quote(note)}")
             lines.append("")
 
     return "\n".join(lines) + "\n"

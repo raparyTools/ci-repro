@@ -23,3 +23,14 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.ruff]
+line-length = 130
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.ruff.lint.per-file-ignores]
+# the failure-signature regexes are inherently long alternations; wrapping
+# them mid-pattern hurts readability more than the line length helps
+"src/ci_repro/diagnose.py" = ["E501"]
