@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 from .composite_actions import expand_local_actions
-from .dockerfile import detect_languages, generate_dockerfile
+from .dockerfile import UnsafeVersionError, detect_languages, generate_dockerfile
 from .github_api import GitHubApiError, GitHubClient, RunRef
 from .logs import LogFacts, extract_facts
 from .resolve_actions import resolve_job_actions
@@ -105,7 +105,10 @@ def build_bundle(client: GitHubClient, ref: RunRef, dest: Path) -> Path:
             "will NOT reproduce a macOS- or Windows-specific failure."
         )
 
-    dockerfile_text = generate_dockerfile(job.runs_on, languages)
+    try:
+        dockerfile_text = generate_dockerfile(job.runs_on, languages)
+    except UnsafeVersionError as e:
+        raise BundleError(str(e)) from e
 
     bundle_dir = dest / BUNDLE_DIR
     bundle_dir.mkdir(parents=True, exist_ok=True)

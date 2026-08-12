@@ -50,6 +50,15 @@ job logs -- GitHub's logs endpoint requires auth even for public repos, and
 without a token you'll also hit the 60 requests/hour anonymous rate limit
 fast.
 
+**ci-repro never touches `gh`'s stored login on its own.** Without
+`GITHUB_TOKEN` it just runs unauthenticated (rate-limited). If you want the
+convenience of reusing an existing `gh auth login`, opt in explicitly with
+`CI_REPRO_USE_GH_AUTH=1` -- ci-repro prints a line to stderr every time it
+actually uses that token, but the opt-in has to come from you first. Whoever
+runs this might have `gh` logged in as an identity they don't want attached
+to whatever repo they're pointing ci-repro at, and that's not a call the
+tool gets to make for them.
+
 ## Usage
 
 ### `ci-repro pull <run-url>`
