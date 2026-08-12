@@ -83,3 +83,8 @@ runs:
           .ci-repro/
           ci-repro-diagnosis.txt
         if-no-files-found: ignore
+        # .ci-repro/ is a dotdir -- upload-artifact excludes hidden files by
+        # default and silently uploads nothing, no error, no warning. Found
+        # this by checking the actual artifacts list after a green run, not
+        # by trusting the checkmark.
+        include-hidden-files: true
