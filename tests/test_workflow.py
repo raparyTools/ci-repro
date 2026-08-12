@@ -1,5 +1,3 @@
-import yaml
-
 from ci_repro.workflow import parse_workflow, select_job
 
 
@@ -10,6 +8,7 @@ def _text():
 
 def test_parse_workflow_requires_jobs():
     import pytest
+
     from ci_repro.workflow import parse_workflow as pw
 
     with pytest.raises(ValueError):
