@@ -50,9 +50,13 @@ jobs:
         run: ./scripts/smoke-test.sh
 
   # Dogfoods action.yml against a real failure on real GitHub infrastructure,
-  # not just a YAML syntax check. continue-on-error on the failing step keeps
-  # this job's own conclusion green -- the point is exercising the action,
-  # not actually failing CI.
+  # not just a YAML syntax check. continue-on-error keeps this job's own
+  # conclusion green -- the point is exercising the action, not failing CI.
+  #
+  # mode: pull (the action's default) rather than diagnose/both: a job can't
+  # fetch its own log from the GitHub API while it's still running, so
+  # inline diagnose here would reliably fail. See diagnose-after-completion
+  # below for the pattern that actually works for log-based diagnosis.
   self-diagnose-demo:
     runs-on: ubuntu-latest
     permissions:
@@ -68,9 +72,36 @@ jobs:
           echo "This step intentionally fails to exercise the ci-repro action end-to-end."
           exit 1
 
-      - name: ci-repro diagnose + pull
+      - name: ci-repro pull (inline, self-referential)
         if: steps.demo_fail.outcome == 'failure'
+        continue-on-error: true
         uses: ./
         with:
-          mode: both
           ref: ${{ github.sha }}
+
+  # The pattern for log-based diagnose: a separate job that needs: the
+  # target, so it only runs after that job has actually completed and its
+  # log is available via the API. Always runs (not if: failure()) since
+  # self-diagnose-demo is forced green above; it diagnoses the *step* that
+  # failed inside it regardless of the job's own overall conclusion.
+  diagnose-after-completion:
+    runs-on: ubuntu-latest
+    needs: [self-diagnose-demo]
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+      - name: Diagnose the now-completed self-diagnose-demo job
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          job_id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" --paginate \
+            --jq '.jobs[] | select(.name == "self-diagnose-demo") | .id')
+          ci-repro diagnose "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/job/${job_id}"

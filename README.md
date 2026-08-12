@@ -27,13 +27,22 @@ iterate locally instead.
 
 ## Install
 
-Not on PyPI yet. Install straight from the repo:
+Not on PyPI yet. Install straight from the repo with [pipx](https://pipx.pypa.io/)
+(recommended -- installs into its own isolated venv, and works out of the box
+on distros that block plain `pip install` outside a venv, e.g. Arch, Debian
+12+, Ubuntu 23.04+):
 
 ```
-pip install git+https://github.com/raparyTools/ci-repro.git
+pipx install git+https://github.com/raparyTools/ci-repro.git
 ```
 
-or clone it and use `./scripts/dev-setup.sh` (see [Development](#development)).
+No pipx? `pip install git+https://github.com/raparyTools/ci-repro.git` works
+too, but only inside a venv you've activated yourself -- on the distros above,
+`pip` refuses to install into the system Python (PEP 668,
+"externally-managed-environment") and that's the right call, not a bug to
+work around with `--break-system-packages`.
+
+Or clone the repo and use `./scripts/dev-setup.sh` (see [Development](#development)).
 
 Requires Docker for `run`; `pull` and `diagnose` work without it.
 Set `GITHUB_TOKEN` (a plain `read:org`-less classic PAT is enough) to fetch
@@ -100,23 +109,42 @@ see [Design notes](#design-notes).
 
 ### As a GitHub Action, on your own failures automatically
 
-Drop this into any job you want auto-diagnosed:
+Drop this into any job you want an auto-generated repro bundle from:
 
 ```yaml
 - name: ci-repro on failure
   if: failure()
   uses: raparyTools/ci-repro@main
-  with:
-    mode: both   # diagnose | pull | both
 ```
 
-It resolves *this specific job run* (not just "some failed job in this
-run" -- it matches on `RUNNER_NAME`, since a job can't see its own
-`conclusion` from inside itself while it's still running), posts the
-`diagnose` output to the log, and uploads a `pull` bundle as a workflow
-artifact you can download and run locally. See [action.yml](action.yml);
-`.github/workflows/ci.yml`'s `self-diagnose-demo` job exercises it against
-a real (deliberate) failure on every push.
+It resolves *this specific job* (not just "some failed job in this run" --
+it matches on `RUNNER_NAME`, since a job can't read its own `conclusion`,
+let alone its log, from inside itself while still running) and uploads a
+`pull` bundle as a workflow artifact you can download and run locally.
+
+**`diagnose` mode needs the job's log, and GitHub only serves a job's log
+once that job has finished** -- so inline (`if: failure()` in the same job)
+only `pull` (the default) works reliably. For log-based `diagnose`, use a
+separate job that `needs:` the target job, so it runs after the target has
+actually completed:
+
+```yaml
+diagnose-after-completion:
+  needs: [build]
+  runs-on: ubuntu-latest
+  steps:
+    - run: pip install git+https://github.com/raparyTools/ci-repro.git
+    - env: { GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}", GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}" }
+      run: |
+        job_id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" \
+          --jq '.jobs[] | select(.name == "build") | .id')
+        ci-repro diagnose "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/job/${job_id}"
+```
+
+Both patterns are real, working jobs in this repo's own
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) --
+`self-diagnose-demo` and `diagnose-after-completion` -- exercised against an
+actual deliberate failure on every push, not just YAML-validated.
 
 ## What it actually reconstructs
 

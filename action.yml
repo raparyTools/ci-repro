@@ -1,7 +1,12 @@
 name: 'ci-repro'
 description: >
   On failure, diagnoses why this job failed (deterministic, no LLM) and
-  uploads a local Docker reproduction bundle as a workflow artifact.
+  uploads a local Docker reproduction bundle as a workflow artifact. Note:
+  'diagnose' needs the job's log, which the GitHub API only serves once a
+  job has *completed* -- a job can't read its own log while still running.
+  Used inline (if: failure() in the same job), only 'pull' mode can work
+  reliably; for 'diagnose', call this from a separate job that needs: the
+  target job, so it runs after that job has finished.
 author: 'rapary'
 branding:
   icon: 'refresh-cw'
@@ -9,9 +14,13 @@ branding:
 
 inputs:
   mode:
-    description: "What to run: 'diagnose', 'pull', or 'both'"
+    description: >
+      What to run: 'diagnose', 'pull', or 'both'. Default is 'pull' because
+      it degrades gracefully when used inline in the same job that's still
+      running (see the note above) -- 'diagnose' there will reliably fail to
+      fetch the log and is better suited to a follow-up job.
     required: false
-    default: 'both'
+    default: 'pull'
   github-token:
     description: 'Token used to call the GitHub API (needs actions:read on this repo)'
     required: false
@@ -45,26 +54,32 @@ runs:
       shell: bash
       run: pip install --quiet "git+https://github.com/raparyTools/ci-repro.git@${{ inputs.ref }}"
 
+    # continue-on-error + always(): these two are independent (mode: both
+    # shouldn't let a diagnose failure -- e.g. the log-not-ready case above
+    # -- skip the pull step, and a partial failure here shouldn't fail
+    # whatever job embedded this action).
     - name: Diagnose
-      if: inputs.mode == 'diagnose' || inputs.mode == 'both'
+      if: always() && (inputs.mode == 'diagnose' || inputs.mode == 'both')
+      continue-on-error: true
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
       run: ci-repro diagnose "${{ steps.resolve.outputs.job_url }}" | tee ci-repro-diagnosis.txt
 
     - name: Pull reproduction bundle
-      if: inputs.mode == 'pull' || inputs.mode == 'both'
+      if: always() && (inputs.mode == 'pull' || inputs.mode == 'both')
+      continue-on-error: true
       shell: bash
       env:
         GITHUB_TOKEN: ${{ inputs.github-token }}
       run: ci-repro pull "${{ steps.resolve.outputs.job_url }}"
 
     - name: Upload bundle as artifact
-      if: inputs.mode == 'pull' || inputs.mode == 'both'
+      if: always() && (inputs.mode == 'pull' || inputs.mode == 'both')
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
       with:
         name: ci-repro-bundle-${{ github.job }}-${{ github.run_attempt }}
         path: |
           .ci-repro/
           ci-repro-diagnosis.txt
-        if-no-files-found: warn
+        if-no-files-found: ignore
