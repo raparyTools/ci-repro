@@ -35,6 +35,24 @@ jobs:
       - run: pip install ruff
       - run: ruff check src/ tests/
 
+  # Semantic security analysis on every push/PR -- this is what should have
+  # caught the Dockerfile-injection bug automatically instead of it being
+  # found by manual review after the fact. Runs on the diff, not just at
+  # release time, so it's a gate before code lands rather than an audit
+  # after it already has.
+  codeql:
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: python
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v3
+
   smoke-test:
     runs-on: ubuntu-latest
     needs: [test]
