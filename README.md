@@ -98,6 +98,26 @@ see [Design notes](#design-notes).
 `pull` followed immediately by building the image and executing
 `run_steps.sh` inside it.
 
+### As a GitHub Action, on your own failures automatically
+
+Drop this into any job you want auto-diagnosed:
+
+```yaml
+- name: ci-repro on failure
+  if: failure()
+  uses: raparyTools/ci-repro@main
+  with:
+    mode: both   # diagnose | pull | both
+```
+
+It resolves *this specific job run* (not just "some failed job in this
+run" -- it matches on `RUNNER_NAME`, since a job can't see its own
+`conclusion` from inside itself while it's still running), posts the
+`diagnose` output to the log, and uploads a `pull` bundle as a workflow
+artifact you can download and run locally. See [action.yml](action.yml);
+`.github/workflows/ci.yml`'s `self-diagnose-demo` job exercises it against
+a real (deliberate) failure on every push.
+
 ## What it actually reconstructs
 
 - **The workflow at the exact failing commit**, not the current `HEAD` --

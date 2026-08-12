@@ -1,0 +1,70 @@
+name: 'ci-repro'
+description: >
+  On failure, diagnoses why this job failed (deterministic, no LLM) and
+  uploads a local Docker reproduction bundle as a workflow artifact.
+author: 'rapary'
+branding:
+  icon: 'refresh-cw'
+  color: 'blue'
+
+inputs:
+  mode:
+    description: "What to run: 'diagnose', 'pull', or 'both'"
+    required: false
+    default: 'both'
+  github-token:
+    description: 'Token used to call the GitHub API (needs actions:read on this repo)'
+    required: false
+    default: ${{ github.token }}
+  ref:
+    description: 'git ref/branch of raparyTools/ci-repro to install (not on PyPI yet)'
+    required: false
+    default: 'main'
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve this job's URL
+      id: resolve
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: |
+        set -euo pipefail
+        job_id=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/jobs" --paginate \
+          --jq ".jobs[] | select(.runner_name == \"${RUNNER_NAME}\") | .id" | head -n1)
+        if [ -z "$job_id" ]; then
+          echo "::warning::ci-repro: could not resolve this job's numeric id via runner_name match; falling back to the run-level URL, which may pick the wrong job in a matrix build"
+          job_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+        else
+          job_url="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/job/${job_id}"
+        fi
+        echo "job_url=$job_url" >> "$GITHUB_OUTPUT"
+
+    - name: Install ci-repro
+      shell: bash
+      run: pip install --quiet "git+https://github.com/raparyTools/ci-repro.git@${{ inputs.ref }}"
+
+    - name: Diagnose
+      if: inputs.mode == 'diagnose' || inputs.mode == 'both'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: ci-repro diagnose "${{ steps.resolve.outputs.job_url }}" | tee ci-repro-diagnosis.txt
+
+    - name: Pull reproduction bundle
+      if: inputs.mode == 'pull' || inputs.mode == 'both'
+      shell: bash
+      env:
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: ci-repro pull "${{ steps.resolve.outputs.job_url }}"
+
+    - name: Upload bundle as artifact
+      if: inputs.mode == 'pull' || inputs.mode == 'both'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: ci-repro-bundle-${{ github.job }}-${{ github.run_attempt }}
+        path: |
+          .ci-repro/
+          ci-repro-diagnosis.txt
+        if-no-files-found: warn

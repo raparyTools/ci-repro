@@ -48,3 +48,29 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./scripts/smoke-test.sh
+
+  # Dogfoods action.yml against a real failure on real GitHub infrastructure,
+  # not just a YAML syntax check. continue-on-error on the failing step keeps
+  # this job's own conclusion green -- the point is exercising the action,
+  # not actually failing CI.
+  self-diagnose-demo:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.3.0
+
+      - name: Deliberately fail (demo of the ci-repro action)
+        id: demo_fail
+        continue-on-error: true
+        run: |
+          echo "This step intentionally fails to exercise the ci-repro action end-to-end."
+          exit 1
+
+      - name: ci-repro diagnose + pull
+        if: steps.demo_fail.outcome == 'failure'
+        uses: ./
+        with:
+          mode: both
+          ref: ${{ github.sha }}
