@@ -1,3 +1,5 @@
+import pytest
+
 from ci_repro.workflow import parse_workflow, select_job
 
 
@@ -7,12 +9,8 @@ def _text():
 
 
 def test_parse_workflow_requires_jobs():
-    import pytest
-
-    from ci_repro.workflow import parse_workflow as pw
-
     with pytest.raises(ValueError):
-        pw("on: push\n")
+        parse_workflow("on: push\n")
 
 
 def test_select_job_matches_matrix_display_name():
@@ -50,3 +48,11 @@ def test_select_job_captures_needs():
     workflow = parse_workflow(_text())
     job = select_job(workflow, job_key_hint="build (ubuntu-py312)", job_display_name="build (ubuntu-py312)")
     assert job.needs == ["package"]
+
+
+def test_select_job_rejects_reusable_workflow_call():
+    workflow = parse_workflow(
+        "on: push\njobs:\n  call-shared:\n    uses: org/repo/.github/workflows/shared.yml@main\n"
+    )
+    with pytest.raises(ValueError, match="reusable workflow call"):
+        select_job(workflow, job_key_hint="call-shared", job_display_name="call-shared")

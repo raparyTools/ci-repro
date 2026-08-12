@@ -80,6 +80,14 @@ def select_job(workflow: dict[str, Any], job_key_hint: str, job_display_name: st
             )
         key, raw_job = match
 
+    if "uses" in raw_job:
+        raise ValueError(
+            f"job {key!r} is a reusable workflow call (uses: {raw_job['uses']!r}), not a "
+            "job with its own steps -- ci-repro doesn't follow reusable workflows yet. "
+            "Find the actual failing job inside that called workflow and point ci-repro "
+            "at it directly."
+        )
+
     strategy = raw_job.get("strategy")
     combo = match_combination(key, strategy, job_display_name or job_key_hint)
     raw_job = substitute(raw_job, combo) if combo else raw_job

@@ -35,6 +35,13 @@ _RULES: list[tuple[str, re.Pattern]] = [
     ("runner_image_change", re.compile(r"(?:This (?:action|command) requires .*? (?:but|which) (?:is|was) not (?:found|installed)|command not found)", re.I)),
     ("flaky_test", re.compile(r"(?:flaky|retry(?:ing)? (?:test|failed)|\bRERUN\b|passed on retry)", re.I)),
     ("race_condition_candidate", re.compile(r"(?:database is locked|deadlock detected|resource temporarily unavailable|EADDRINUSE)", re.I)),
+    ("docker_pull_rate_limit", re.compile(r"(?:toomanyrequests|You have reached your (?:pull rate limit|unauthenticated process|pull request limit))", re.I)),
+    ("ssl_certificate_error", re.compile(r"(?:certificate verify failed|SSL certificate problem|unable to get local issuer certificate|self[- ]signed certificate)", re.I)),
+    ("submodule_checkout_failure", re.compile(r"(?:fatal: clone of .*? into submodule path .*? failed|No url found for submodule path)", re.I)),
+    ("segfault", re.compile(r"(?:Segmentation fault|core dumped|SIGSEGV)", re.I)),
+    ("windows_file_lock", re.compile(r"The process cannot access the file because it is being used by another process", re.I)),
+    ("github_api_rate_limit", re.compile(r"API rate limit exceeded", re.I)),
+    ("signature_verification_failed", re.compile(r"(?:gpg: no valid OpenPGP data found|NO_PUBKEY|signature verification failed|EINTEGRITY)", re.I)),
 ]
 
 _LABELS = {
@@ -50,6 +57,13 @@ _LABELS = {
     "runner_image_change": "A tool the job expects is missing from the runner image",
     "flaky_test": "Signs of test retry/flakiness rather than a deterministic failure",
     "race_condition_candidate": "Signs of a race condition (lock contention, port already in use)",
+    "docker_pull_rate_limit": "Hit Docker Hub's anonymous pull rate limit",
+    "ssl_certificate_error": "TLS certificate validation failed reaching an external host",
+    "submodule_checkout_failure": "A git submodule failed to check out (bad URL, missing access, or stale .gitmodules)",
+    "segfault": "A process crashed with a segmentation fault",
+    "windows_file_lock": "Windows runner: a file was locked by another process (antivirus scan, unreleased handle)",
+    "github_api_rate_limit": "Hit the GitHub API rate limit -- pass a GITHUB_TOKEN with a higher quota",
+    "signature_verification_failed": "Package signature/checksum verification failed (compromised mirror, corrupt download, or missing key)",
 }
 
 
