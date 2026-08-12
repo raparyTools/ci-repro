@@ -47,10 +47,4 @@ jobs:
       - name: Pull a known public run (read-only, no Docker)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          cd "$(mktemp -d)"
-          ci-repro pull "https://github.com/pytest-dev/pytest/actions/runs/31612461834/job/94167131257"
-          test -f .ci-repro/Dockerfile
-          test -f .ci-repro/run_steps.sh
-          bash -n .ci-repro/run_steps.sh
-          bash -n .ci-repro/repro.sh
+        run: ./scripts/smoke-test.sh
