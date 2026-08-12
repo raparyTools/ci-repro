@@ -27,9 +27,13 @@ iterate locally instead.
 
 ## Install
 
+Not on PyPI yet. Install straight from the repo:
+
 ```
-pip install ci-repro   # not published yet -- see Development below
+pip install git+https://github.com/raparyTools/ci-repro.git
 ```
+
+or clone it and use `./scripts/dev-setup.sh` (see [Development](#development)).
 
 Requires Docker for `run`; `pull` and `diagnose` work without it.
 Set `GITHUB_TOKEN` (a plain `read:org`-less classic PAT is enough) to fetch
